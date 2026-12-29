@@ -39,5 +39,5 @@ Run `npm test` with the same environment and a development database. Supertest u
 - The calendar uses UTC for today. Dates are inclusive. For October 15, month to date covers October 1–15 and previous month covers September 1–30.
 - GET /readings accepts date (YYYY-MM-DD) and range (daily, mtd or monthly). The summary weights every reading equally. Monthly charts plot daily averages and connect available days. Missing readings never count as zero.
 - Slot IDs 0–3 represent fasting, after breakfast, after lunch and after dinner. A unique database constraint prevents concurrent duplicates. On a full day the four-reading limit takes precedence.
-- Passwords use bcrypt. Sessions use a signed 12-hour HTTP-only cookie. Production mode requires HTTPS.
+- Passwords use bcrypt. Standalone sessions use a signed 12-hour HTTP-only cookie. Embedded previews keep a signed token in memory and require a fresh login after a page reload. Production mode requires HTTPS.
 - With more time I would add patient-specific time zones, login rate limiting, session revocation and automated mobile browser tests. This demo needs a security and privacy review before use with real patient data.

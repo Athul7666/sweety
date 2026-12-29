@@ -46,20 +46,25 @@ app.post(["/register", "/login"], async (req, res) => {
     if (!user || !(await bcrypt.compare(password, user.password_hash)))
       return fail(res, "Incorrect email or password.", 401);
   }
-  res
-    .cookie(
-      "session",
-      jwt.sign({ id: user.id }, secret, { expiresIn: "12h" }),
-      cookie,
-    )
-    .json({ name: user.name });
+  const token = jwt.sign({ id: user.id }, secret, { expiresIn: "12h" });
+  res.set("Cache-Control", "no-store");
+  if (req.get("X-Sweety-Embedded") === "1") {
+    return res.json({ name: user.name, token });
+  }
+  res.cookie("session", token, cookie).json({ name: user.name });
 });
 app.post("/logout", (req, res) =>
-  res.clearCookie("session", cookie).sendStatus(204),
+  req.get("X-Sweety-Embedded") === "1"
+    ? res.sendStatus(204)
+    : res.clearCookie("session", cookie).sendStatus(204),
 );
 app.use(async (req, res, next) => {
   try {
-    req.owner = jwt.verify(req.cookies.session, secret).id;
+    const token =
+      req.get("X-Sweety-Embedded") === "1"
+        ? req.get("X-Sweety-Session")
+        : req.cookies.session;
+    req.owner = jwt.verify(token, secret).id;
   } catch {
     return fail(res, "Please sign in.", 401);
   }

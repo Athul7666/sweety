@@ -83,3 +83,20 @@ test("concurrent duplicates, four-slot cap and leap month stats", async () => {
     0,
   );
 });
+
+test("embedded previews can load readings without third-party cookies", async () => {
+  const embedded = { "X-Sweety-Embedded": "1" };
+  const login = await request(app)
+    .post("/login")
+    .set(embedded)
+    .send({ email: emails[0], password: "test12345" })
+    .expect(200);
+  assert.equal(login.headers["set-cookie"], undefined);
+  await request(app)
+    .get("/readings")
+    .query({ date })
+    .set(embedded)
+    .set("X-Sweety-Session", login.body.token)
+    .expect(200);
+  await a.get("/me").set(embedded).expect(401);
+});

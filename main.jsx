@@ -35,18 +35,32 @@ const format = (date) =>
     year: "numeric",
     timeZone: "UTC",
   });
+// Embedded previews may block third-party cookies. Keep their token in memory only.
+const embedded = window.self !== window.top;
+let sessionToken;
 async function api(path, method = "GET", body) {
   const response = await fetch("/" + path, {
     method,
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(embedded && { "X-Sweety-Embedded": "1" }),
+      ...(sessionToken && { "X-Sweety-Session": sessionToken }),
+    },
     body: JSON.stringify(body),
   });
-  if (response.status === 204) return;
+  if (response.status === 204) {
+    if (path === "logout") sessionToken = undefined;
+    return;
+  }
   const data = await response.json();
   if (!response.ok) {
     if (response.status === 401 && path.startsWith("readings"))
-      location.reload();
+      window.dispatchEvent(new Event("session-ended"));
     throw Error(data.error);
+  }
+  if (data.token) {
+    sessionToken = data.token;
+    return { name: data.name };
   }
   return data;
 }
@@ -455,9 +469,15 @@ function Dashboard({ user, setUser }) {
 function App() {
   const [user, setUser] = useState();
   useEffect(() => {
+    const endSession = () => {
+      sessionToken = undefined;
+      setUser(null);
+    };
+    window.addEventListener("session-ended", endSession);
     api("me")
       .then(setUser)
       .catch(() => setUser(null));
+    return () => window.removeEventListener("session-ended", endSession);
   }, []);
   return user === undefined ? null : user ? (
     <Dashboard user={user} setUser={setUser} />
