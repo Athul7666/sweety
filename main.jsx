@@ -1,3 +1,4 @@
+import { average, parseGlucose } from "./glucose.js";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -17,7 +18,6 @@ import {
   Pencil,
   Trash2,
   X,
-  CalendarDays,
 } from "lucide-react";
 import "./style.css";
 const slots = [
@@ -38,16 +38,20 @@ const format = (date) =>
 // Embedded previews may block third-party cookies. Keep their token in memory only.
 const embedded = window.self !== window.top;
 let sessionToken;
-async function api(path, method = "GET", body) {
+async function api(path, method = "GET", body, sessionId) {
   const response = await fetch("/" + path, {
     method,
     headers: {
       "Content-Type": "application/json",
+      ...(sessionId && { "X-Sweety-Tab": sessionId }),
       ...(embedded && { "X-Sweety-Embedded": "1" }),
       ...(sessionToken && { "X-Sweety-Session": sessionToken }),
     },
     body: JSON.stringify(body),
+  }).catch(() => {
+    throw Error("Connection lost. Check your internet and try again.");
   });
+  if (path === "logout" && response.status === 401) return;
   if (response.status === 204) {
     if (path === "logout") sessionToken = undefined;
     return;
@@ -142,7 +146,7 @@ function Auth({ setUser }) {
     </main>
   );
 }
-function Editor({ item, close, done }) {
+function Editor({ sessionId, item, close, done }) {
   const [error, warn] = useState(""),
     [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -163,8 +167,9 @@ function Editor({ item, close, done }) {
           : {
               date,
               slot: Number(slot),
-              value: value.trim() ? Number(value) : null,
+              value: parseGlucose(value),
             },
+        sessionId,
       );
       done(date || item.date);
     } catch (e) {
@@ -287,7 +292,7 @@ function Log({ data, daily, edit }) {
     </section>
   );
 }
-function Dashboard({ user, setUser }) {
+function Dashboard({ user, signOut }) {
   const [date, setDate] = useState(today),
     [range, setRange] = useState("daily"),
     [data, setData] = useState(),
@@ -299,7 +304,12 @@ function Dashboard({ user, setUser }) {
     let active = true;
     setData(null);
     warn("");
-    api("readings?" + new URLSearchParams({ date, range }))
+    api(
+      "readings?" + new URLSearchParams({ date, range }),
+      "GET",
+      undefined,
+      user.sessionId,
+    )
       .then((d) => {
         if (active) setData(d);
       })
@@ -323,13 +333,7 @@ function Dashboard({ user, setUser }) {
           <div className="account">
             <span>{user.name[0].toUpperCase()}</span>
             <b>{user.name}</b>
-            <button
-              title="Sign out"
-              onClick={async () => {
-                await api("logout", "POST");
-                setUser(null);
-              }}
-            >
+            <button title="Sign out" onClick={() => signOut(user.sessionId)}>
               <LogOut />
             </button>
           </div>
@@ -380,25 +384,16 @@ function Dashboard({ user, setUser }) {
             <button aria-label="Previous day" onClick={() => move(-1)}>
               <ChevronLeft />
             </button>
-            <button
-              className="pick"
-              onClick={(e) =>
-                e.currentTarget.querySelector("input").showPicker()
-              }
-            >
-              <CalendarDays />
-              {format(date)}
-              <input
-                type="date"
-                aria-label="Selected date"
-                value={date}
-                max={today()}
-                onChange={(e) => {
-                  if (e.target.value && e.target.value <= today())
-                    setDate(e.target.value);
-                }}
-              />
-            </button>
+            <input
+              type="date"
+              aria-label="Selected date"
+              value={date}
+              max={today()}
+              onChange={(e) => {
+                if (e.target.value && e.target.value <= today())
+                  setDate(e.target.value);
+              }}
+            />
             <button
               aria-label="Next day"
               disabled={date >= today()}
@@ -450,6 +445,7 @@ function Dashboard({ user, setUser }) {
         )}
         {item && (
           <Editor
+            sessionId={user.sessionId}
             item={item}
             close={() => edit(null)}
             done={(d) => {
@@ -466,23 +462,91 @@ function Dashboard({ user, setUser }) {
     </>
   );
 }
+// Only a non-authenticating session identifier is shared between tabs.
+const changeKey = "sweety.change";
+const pendingKey = "sweety.pendingLogout";
 function App() {
   const [user, setUser] = useState();
+  const [pending, setPending] = useState(() =>
+    embedded ? null : localStorage.getItem(pendingKey),
+  );
+  const [busy, setBusy] = useState(false);
+  async function signOut(id) {
+    setUser(null);
+    sessionToken = undefined;
+    if (embedded) return;
+    setPending(id);
+    localStorage.setItem(pendingKey, id);
+    setBusy(true);
+    try {
+      await api("logout", "POST", undefined, id);
+      if (localStorage.getItem(pendingKey) === id)
+        localStorage.removeItem(pendingKey);
+      setPending(null);
+    } catch {
+      // Keep the dashboard locked until the server confirms logout.
+    } finally {
+      setBusy(false);
+    }
+  }
   useEffect(() => {
-    const endSession = () => {
+    let active = true;
+    function clear() {
+      active = false;
       sessionToken = undefined;
       setUser(null);
+    }
+    function sync(event) {
+      if (event.key !== changeKey && event.key !== pendingKey) return;
+      clear();
+      setPending(localStorage.getItem(pendingKey));
+    }
+    window.addEventListener("session-ended", clear);
+    if (!embedded) window.addEventListener("storage", sync);
+    if (!pending)
+      api("me")
+        .then((data) => {
+          if (active) setUser(data);
+        })
+        .catch(clear);
+    return () => {
+      active = false;
+      window.removeEventListener("session-ended", clear);
+      window.removeEventListener("storage", sync);
     };
-    window.addEventListener("session-ended", endSession);
-    api("me")
-      .then(setUser)
-      .catch(() => setUser(null));
-    return () => window.removeEventListener("session-ended", endSession);
   }, []);
-  return user === undefined ? null : user ? (
-    <Dashboard user={user} setUser={setUser} />
+  if (pending)
+    return (
+      <main className="auth">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            signOut(pending);
+          }}
+        >
+          <Logo />
+          <h1>Dashboard locked</h1>
+          <p role="alert">
+            {busy
+              ? "Signing out…"
+              : "Sign-out is unconfirmed. Check your connection and retry before leaving this device."}
+          </p>
+          <button className="primary" disabled={busy}>
+            Retry sign out
+          </button>
+        </form>
+      </main>
+    );
+  if (user === undefined) return null;
+  return user ? (
+    <Dashboard user={user} signOut={signOut} />
   ) : (
-    <Auth setUser={setUser} />
+    <Auth
+      setUser={(data) => {
+        if (!embedded) localStorage.setItem(changeKey, data.sessionId);
+        setUser(data);
+      }}
+    />
   );
 }
 createRoot(document.getElementById("root")).render(<App />);
@@ -497,8 +561,7 @@ function Trend({ data, daily }) {
       daily ? r.slot === i : Number(r.date.slice(-2)) === i + 1,
     );
     if (!readings.length) return [];
-    const value =
-      readings.reduce((sum, r) => sum + r.value, 0) / readings.length;
+    const value = Number(average(readings.map((r) => r.value)));
     return [
       { label, value, x: 56 + (i * 430) / Math.max(1, labels.length - 1) },
     ];

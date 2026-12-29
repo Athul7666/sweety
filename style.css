@@ -61,7 +61,7 @@ header .row {
 button {
   border: 0;
   background: none;
-  color: #627578;
+  color: #455f62;
   cursor: pointer;
   font: 600 14px Arial;
   justify-content: center;
@@ -82,7 +82,7 @@ button svg {
 }
 .primary,
 .danger {
-  background: #008578;
+  background: #00796e;
   color: white;
   padding: 14px 21px;
 }
@@ -143,16 +143,6 @@ dialog,
   border-radius: 11px;
   gap: 0;
 }
-.pick {
-  position: relative;
-  color: inherit;
-}
-.pick input {
-  position: absolute;
-  opacity: 0;
-  width: 1px;
-  pointer-events: none;
-}
 .stats,
 .panels {
   display: grid;
@@ -174,7 +164,7 @@ dialog,
 }
 small {
   font-size: 14px;
-  color: #718385;
+  color: #52696c;
   font-weight: 400;
 }
 .circle svg {
@@ -362,4 +352,13 @@ footer button {
 .caption {
   font-size: 14px;
   margin: 6px 0 0;
+}
+
+.date input {
+  margin: 0;
+  padding: 6px;
+  width: 155px;
+  border: 0;
+  font-size: 15px;
+  font-weight: 600;
 }

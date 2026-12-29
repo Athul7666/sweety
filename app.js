@@ -1,3 +1,4 @@
+import { average } from "./glucose.js";
 import express from "express";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
@@ -46,35 +47,52 @@ app.post(["/register", "/login"], async (req, res) => {
     if (!user || !(await bcrypt.compare(password, user.password_hash)))
       return fail(res, "Incorrect email or password.", 401);
   }
-  const token = jwt.sign({ id: user.id }, secret, { expiresIn: "12h" });
+  const sessionId = crypto.randomUUID();
+  const token = jwt.sign({ id: user.id, sessionId }, secret, {
+    expiresIn: "12h",
+  });
   res.set("Cache-Control", "no-store");
   if (req.get("X-Sweety-Embedded") === "1") {
     return res.json({ name: user.name, token });
   }
-  res.cookie("session", token, cookie).json({ name: user.name });
+  res.cookie("session", token, cookie).json({ name: user.name, sessionId });
+});
+app.use(async (req, res, next) => {
+  res.set("Cache-Control", "no-store");
+  try {
+    const token =
+      req.get("X-Sweety-Embedded") === "1"
+        ? req.get("X-Sweety-Session")
+        : req.cookies.session;
+    const session = jwt.verify(token, secret);
+    req.owner = session.id;
+    req.sessionId = session.sessionId;
+    // A shared cookie can change while another tab has a form open.
+    const expected = req.get("X-Sweety-Tab");
+    if (
+      req.get("X-Sweety-Embedded") !== "1" &&
+      (!session.sessionId ||
+        ((req.method !== "GET" || expected) && expected !== session.sessionId))
+    ) {
+      return fail(res, "Your session changed. Please sign in again.", 401);
+    }
+  } catch {
+    return fail(res, "Please sign in.", 401);
+  }
+  next();
 });
 app.post("/logout", (req, res) =>
   req.get("X-Sweety-Embedded") === "1"
     ? res.sendStatus(204)
     : res.clearCookie("session", cookie).sendStatus(204),
 );
-app.use(async (req, res, next) => {
-  try {
-    const token =
-      req.get("X-Sweety-Embedded") === "1"
-        ? req.get("X-Sweety-Session")
-        : req.cookies.session;
-    req.owner = jwt.verify(token, secret).id;
-  } catch {
-    return fail(res, "Please sign in.", 401);
-  }
-  next();
-});
 app.get("/me", async (req, res) => {
   const user = (
     await db.query("SELECT name FROM users WHERE id=$1", [req.owner])
   ).rows[0];
-  return user ? res.json(user) : fail(res, "Please sign in.", 401);
+  return user
+    ? res.json({ ...user, sessionId: req.sessionId })
+    : fail(res, "Please sign in.", 401);
 });
 function dateError(date) {
   if (
@@ -112,9 +130,7 @@ app.get("/readings", async (req, res) => {
     count: rows.length,
     highest: values.length ? Math.max(...values) : null,
     lowest: values.length ? Math.min(...values) : null,
-    average: values.length
-      ? (values.reduce((a, b) => a + b, 0) / values.length).toFixed(1)
-      : null,
+    average: average(values),
   });
 });
 async function save(req, res) {

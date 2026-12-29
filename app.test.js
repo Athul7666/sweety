@@ -15,10 +15,12 @@ before(async () => {
   await migrate();
   for (const [i, agent] of [a, b].entries()) {
     const account = { name: "Test", email: emails[i], password: "test12345" };
-    await agent.post("/register").send(account).expect(200);
+    const signup = await agent.post("/register").send(account).expect(200);
+    agent.set("X-Sweety-Tab", signup.body.sessionId);
     await agent.post("/logout").expect(204);
     await agent.get("/me").expect(401);
-    await agent.post("/login").send(account).expect(200);
+    const login = await agent.post("/login").send(account).expect(200);
+    agent.set("X-Sweety-Tab", login.body.sessionId);
   }
 });
 after(async () => {
@@ -99,4 +101,44 @@ test("embedded previews can load readings without third-party cookies", async ()
     .set("X-Sweety-Session", login.body.token)
     .expect(200);
   await a.get("/me").set(embedded).expect(401);
+});
+
+test("a stale tab cannot read, write or log out the replacement account", async () => {
+  const browser = request.agent(app);
+  const login = async (email) =>
+    (
+      await browser
+        .post("/login")
+        .send({ email, password: "test12345" })
+        .expect(200)
+    ).body.sessionId;
+  let old = await login(emails[0]);
+  for (const email of [emails[1], emails[0]]) {
+    const current = await login(email);
+    const payload = { ...reading, date: "2024-09-01" };
+    await browser.post("/readings").send(payload).expect(401);
+    const {
+      body: { id },
+    } = await browser
+      .post("/readings")
+      .set("X-Sweety-Tab", current)
+      .send(payload)
+      .expect(201);
+    const path = "/readings/" + id;
+    for (const operation of [
+      browser.get("/readings").query({ date: payload.date }),
+      browser.post("/readings").send({ ...payload, slot: 1 }),
+      browser.put(path).send({ ...payload, value: 500 }),
+      browser.delete(path),
+      browser.post("/logout"),
+    ])
+      await operation.set("X-Sweety-Tab", old).expect(401);
+    const result = await browser
+      .get("/readings")
+      .query({ date: payload.date })
+      .set("X-Sweety-Tab", current)
+      .expect(200);
+    assert.deepEqual(result.body.rows, [{ ...payload, id }]);
+    old = current;
+  }
 });
