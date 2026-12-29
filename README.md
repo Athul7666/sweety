@@ -1,6 +1,7 @@
 # Sweety
 
-A React and Express blood glucose tracker backed by PostgreSQL. Each account has a private reading log with four daily slots.
+Sweety is a full-stack blood glucose tracker built with React, Node.js, Express, and PostgreSQL. It features secure authentication, daily glucose logging, interactive charts, and daily and monthly reports.
+Each account has a private reading log with four daily slots.
 
 ![Daily dashboard](screenshots/dashboard.png)
 
