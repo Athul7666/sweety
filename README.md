@@ -41,3 +41,10 @@ Run `npm test` with the same environment and a development database. Supertest u
 - Slot IDs 0–3 represent fasting, after breakfast, after lunch and after dinner. A unique database constraint prevents concurrent duplicates. On a full day the four-reading limit takes precedence.
 - Passwords use bcrypt. Standalone sessions use a signed 12-hour HTTP-only cookie. Embedded previews keep a signed token in memory and require a fresh login after a page reload. Production mode requires HTTPS.
 - With more time I would add patient-specific time zones, login rate limiting, session revocation and automated mobile browser tests. This demo needs a security and privacy review before use with real patient data.
+
+## Session and input behavior
+
+- In standalone mode, registration, login and GET /me return a sessionId alongside the display name. Send it in X-Sweety-Tab with the matching HTTP-only cookie for POST /readings, PUT or DELETE /readings/:id, and POST /logout. The dashboard also sends it on report requests. This prevents a form from silently switching accounts when another tab changes the cookie.
+- Signing out hides the dashboard immediately. If the server is unreachable, the standalone app remembers the pending logout across reloads. Reconnect and select **Retry sign out** before leaving a shared device. Embedded sessions end by clearing their in-memory token.
+- The form accepts decimal digits only, with surrounding whitespace allowed. Averages round half up to one decimal using integer arithmetic.
+- Run npm test for the seven automated tests, including session replacement in both directions, decimal input and rounding ties.
